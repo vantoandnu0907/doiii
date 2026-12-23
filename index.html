@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bếp Than Hồng</title>
+<meta name="claude:search" content="Trò chơi bếp nướng than bằng tiếng Việt. Người chơi đặt thịt, xúc xích, tôm, bắp lên vỉ, lật, phết sốt và gắp ra đĩa. Có hoạt ảnh lửa, khói, than hồng và tiếng xèo xèo.">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#161b2e;--panel:#232a45;--ink:#fff1dc;--fire:#ff7a1a;--sauce:#c4321f}
+*{box-sizing:border-box}
+:root{padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 'Baloo 2',system-ui,sans-serif;text-align:center}
+main{max-width:960px;margin:auto;padding:12px}
+h1{font-size:clamp(28px,6vw,46px);margin:0;color:#ffb347;text-shadow:0 0 24px #ff6a0077}
+p{margin:4px 0}
+canvas{width:100%;border-radius:18px;touch-action:manipulation;cursor:pointer;display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin-top:10px}
+button{font:800 15px 'Baloo 2',system-ui,sans-serif;background:var(--panel);color:var(--ink);border:2px solid #4a557f;border-radius:12px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--fire)}button:active{transform:scale(.95)}
+button:focus-visible,input:focus-visible{outline:3px solid #ffd166}
+button[aria-pressed=true]{background:var(--sauce);border-color:#ff9b6a}
+input{accent-color:var(--fire);width:150px}
+#msg{min-height:24px;color:#ffd166}
+body{background:radial-gradient(ellipse at top,#34305a,#10121f 70%) fixed}
+h1{font-weight:800;background:linear-gradient(#ffe29a,#ff7a1a 60%,#e8341c);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;filter:drop-shadow(0 4px 12px #ff5a0066)}
+canvas{border:3px solid #7a4a2a;box-shadow:0 20px 60px #000a,0 0 50px #ff6a0033}
+.hud{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin:10px 0}
+.hud div{background:#fff3df;color:#3a2012;border-radius:10px;padding:6px 14px;font-weight:800}
+#menu button{display:flex;flex-direction:column;align-items:center;width:112px;background:linear-gradient(#35406a,#1f2540);box-shadow:0 5px 0 #0b0d18}
+#menu canvas{width:88px;border:0;box-shadow:none;border-radius:0}
+</style>
+</head>
+<body>
+<main>
+<h1>Bếp Than Hồng</h1>
+<p>Chạm vào món để lật. Khi cả hai mặt đã chín, chạm lần nữa để gắp ra đĩa.</p>
+<div class="hud"><div>Khách gọi: <span id="order"></span></div><div>Đã phục vụ: <span id="done">0</span> đơn</div><div>Điểm: <span id="score">0</span></div></div>
+<canvas id="c" width="900" height="600" aria-label="Vỉ nướng"></canvas>
+<p id="msg" role="status">Chọn món bên dưới để đặt lên vỉ.</p>
+<div class="row" id="menu"></div>
+<div class="row">
+<label>Lửa <input type="range" id="heat" min="20" max="100" value="60"></label>
+<button id="fan">Quạt than</button>
+<button id="brush" aria-pressed="false">Phết sốt</button>
+<button id="snd" aria-pressed="false">Bật tiếng xèo</button>
+</div>
+</main>
+<script>
+const cv=document.getElementById('c'),$=id=>document.getElementById(id);let g=cv.getContext('2d'),order=[],done=0,hand={x:-200,y:0,t:0};
+const R=(a,b)=>a+Math.random()*(b-a),TAU=Math.PI*2;
+const KIND={bo:['Bò bít tết',[178,48,56],[128,72,38],1],xx:['Xúc xích',[222,112,100],[165,70,30],1.3],tom:['Tôm',[150,164,172],[244,120,62],1.7],bap:['Bắp',[244,214,80],[214,142,30],1],ga:['Cánh gà',[240,178,150],[186,104,30],.85],xien:['Xiên rau thịt',[190,70,60],[132,74,34],1.1]};
+const slots=[[230,285],[450,285],[670,285],[230,420],[450,420],[670,420]];
+let food=Array(6).fill(null),P=[],score=0,fan=0,brush=false,plate=[],audio,gain;
+const say=t=>$('msg').textContent=t;
+for(const k in KIND){const b=document.createElement('button');b.textContent=KIND[k][0];b.onclick=()=>add(k);$('menu').append(b)}
+function add(k){const i=food.indexOf(null);if(i<0)return say('Vỉ đầy rồi, gắp bớt món ra nhé.');
+food[i]={k,c:[0,0],down:0,y:-200,flip:0,sauce:0,seed:R(0,99)};say(KIND[k][0]+' đã lên vỉ!')}
+const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+function color(f,l){const K=KIND[f.k],c=f.c[1-f.down];let x=c<1?mix(K[1],K[2],c):mix(K[2],[35,22,18],Math.min(1,(c-1.25)/.8)*(c>1.25));if(f.sauce)x=mix(x,[150,35,15],f.sauce*.35);return`rgb(${x.map(v=>Math.max(0,Math.min(255,v+l)))})`}
+function oval(x,y,a,b,fill,r=0){g.fillStyle=fill;g.beginPath();g.ellipse(x,y,a,b,r,0,TAU);g.fill()}
+function shape(f){const k=f.k,A=color(f,0),L=color(f,35),D=color(f,-35);
+if(k=='bo'){g.beginPath();g.moveTo(-75,-10);g.bezierCurveTo(-70,-60,10,-55,40,-42);g.bezierCurveTo(95,-30,85,40,35,45);g.bezierCurveTo(-10,35,-80,65,-75,-10);g.fillStyle=A;g.fill();g.lineWidth=9;g.strokeStyle=color(f,70);g.stroke();oval(-20,-5,14,9,L);oval(30,10,20,4,L,.6)}
+else if(k=='xx'){g.lineCap='round';for(const[w,c,o]of[[44,D,3],[38,A,0],[9,L,-10]]){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(-60,o+8);g.quadraticCurveTo(0,o-18,60,o+8);g.stroke()}}
+else if(k=='tom'){g.lineCap='round';for(let i=0;i<8;i++){const a=2.6+i*.55;oval(Math.cos(a)*34,Math.sin(a)*34,23-i*1.8,21-i*1.8,i%2?A:L)}g.strokeStyle=D;g.lineWidth=2;g.beginPath();g.moveTo(-30,18);g.quadraticCurveTo(-90,-10,-60,-55);g.stroke();oval(-36,13,4,4,'#111')}
+else if(k=='bap'){oval(0,0,76,30,A);for(let x=-60;x<=60;x+=13)for(let y=-18;y<=18;y+=12)oval(x,y,6,5,(x*7+y*3+f.seed|0)%5?L:D);oval(82,0,16,8,'#7fa043')}
+else if(k=='ga'){oval(-18,0,48,34,A,-.2);oval(34,10,36,22,A,.4);oval(70,23,12,8,'#eadfc4');oval(-28,-12,22,9,L,-.3)}
+else{g.fillStyle='#c99a5b';g.fillRect(-92,-4,184,8);['#b0','#5d9b3c','#b0','#e0a030','#b0'].forEach((c,i)=>{g.save();g.translate(-56+i*28,0);g.rotate((i%2-.5)*.3);g.fillStyle=c=='#b0'?A:c;g.beginPath();g.roundRect(-13,-27,26,54,7);g.fill();g.fillStyle='#0005';g.globalAlpha=Math.min(1,f.c[1-f.down]*.6);g.fillRect(-13,-8,26,6);g.restore()})}
+if(k!='xien'){const c=f.c[1-f.down];g.strokeStyle=`rgba(40,15,5,${Math.min(.8,c*.7)})`;g.lineWidth=6;g.lineCap='round';for(let x=-30;x<=30;x+=30){g.beginPath();g.moveTo(x-9,-18);g.lineTo(x+9,18);g.stroke()}}
+if(f.k!='bap'&&f.k!='tom')for(let i=0;i<22;i++)oval(Math.sin(i*7+f.seed)*38,Math.cos(i*13+f.seed)*17,1.8,1.4,i%3?'#20100899':'#8fbf4acc');
+oval(-12,-17,28,6,'#ffffff22',-.2);
+if(f.sauce){oval(-22,-14,20,5,`rgba(255,240,220,${f.sauce*.6})`,-.4);oval(18,8,11,3,'#fff6',-.4)}}
+function newOrder(){const k=Object.keys(KIND);order=[0,1].map(()=>k[Math.random()*k.length|0]);showOrder()}
+function showOrder(){$('order').textContent=order.map(k=>KIND[k][0]).join(' + ')}
+function serveOrder(k){const i=order.indexOf(k);if(i<0)return 0;order.splice(i,1);if(order.length){showOrder();return 30}$('done').textContent=++done;newOrder();return 130}
+function tongs(){g.save();g.translate(hand.x,hand.y);g.rotate(-.7);const o=hand.t>0?4:14;g.lineCap='round';for(const s of[-1,1]){g.strokeStyle=s<0?'#e8ebf2':'#a9aebc';g.lineWidth=9;g.beginPath();g.moveTo(s*o,0);g.lineTo(s*24,-70);g.lineTo(0,-150);g.stroke()}oval(0,-150,11,11,'#c4321f');g.restore()}
+function grad(y0,y1,...c){const G=g.createLinearGradient(0,y0,0,y1);c.forEach((v,i)=>G.addColorStop(i/(c.length-1),v));return G}
+function box(x,y,w,h,r,fill){g.fillStyle=fill;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function spark(t,x,y,n=1){for(;n>0;n--)P.push({t,x:x+R(-20,20),y,vx:R(-.5,.5),vy:t=='spark'?R(-5,-2):t=='flame'?R(-3,-1):R(-1.6,-.6),life:1,s:t=='smoke'?R(8,18):t=='flame'?R(14,30):R(1,3)})}
+const coals=Array.from({length:170},()=>({x:R(130,770),y:R(225,485),r:R(9,23),p:R(0,TAU),a:R(0,3)}));
+let last=performance.now();
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;const T=now/1000;
+fan=Math.max(0,fan-dt*.4);const heat=$('heat').value/100+fan*.6;
+let bg=g.createLinearGradient(0,0,0,600);bg.addColorStop(0,'#0c1024');bg.addColorStop(1,'#3a2620');g.fillStyle=bg;g.fillRect(0,0,900,600);
+for(let i=0;i<40;i++)oval(i*137%900,i*71%140,1.5,1.5,`rgba(255,255,230,${.4+.4*Math.sin(T*2+i)})`);
+for(let i=0;i<14;i++){const x=30+i*65,y=38+Math.sin(i/13*Math.PI)*28;oval(x,y,18,18,'#ffc46a18');oval(x,y,5,7,'#ffd58a')}
+oval(790,75,30,30,'#fff2c4');oval(778,68,27,27,'#141730');
+for(let i=0;i<6;i++){box(0,150+i*75,900,73,4,i%2?'#5a3520':'#66402a');g.fillStyle='#0002';for(let j=0;j<5;j++)g.fillRect((j*211+i*97)%900,172+i*75+j*9,120,2)}
+box(78,190,744,365,58,'#0008');
+for(const x of[22,818]){box(x,318,60,62,18,grad(318,380,'#c98a4f','#6b3c1c'))}
+box(72,170,756,375,58,grad(170,545,'#d5d9e2','#5b606e','#2a2d36','#6a6f7d'));
+box(90,188,720,338,42,'#0d0908');
+for(const x of[105,795])for(const y of[203,511])oval(x,y,5,5,'#eef');
+for(const c of coals){const h=Math.max(0,heat*(.65+.35*Math.sin(T*(2+fan*4)+c.p)));oval(c.x,c.y,c.r,c.r*.7,`rgb(${40+215*h},${25+90*h*h},22)`,c.a);oval(c.x-3,c.y-3,c.r*.45,c.r*.3,`rgba(30,25,25,${1-h*.7})`,c.a)}
+g.globalCompositeOperation='lighter';let gl=g.createRadialGradient(450,355,30,450,355,400);gl.addColorStop(0,`rgba(255,90,0,${heat*.3})`);gl.addColorStop(1,'transparent');g.fillStyle=gl;g.fillRect(0,0,900,600);g.globalCompositeOperation='source-over';
+if(Math.random()<heat*.5+fan)spark('flame',R(150,750),R(300,480));
+if(Math.random()<heat*.12+fan*.5)spark('spark',R(150,750),R(260,460));
+drawP('flame');
+for(let x=125;x<790;x+=30){box(x+3,204,8,312,4,'#0007');const G=g.createLinearGradient(x,0,x+8,0);G.addColorStop(0,'#555a66');G.addColorStop(.35,'#e4e7ee');G.addColorStop(1,'#3b3e48');box(x,200,8,312,4,G)}
+for(const y of[214,350,494])box(103,y,694,9,4,grad(y,y+9,'#dde','#444752'));
+let cooking=0;
+food.forEach((f,i)=>{if(!f)return;const[x,y]=slots[i],K=KIND[f.k];f.y*=Math.pow(.001,dt*2);f.flip=Math.max(0,f.flip-dt*2.6);
+if(Math.abs(f.y)<3){cooking++;f.c[f.down]=Math.min(2.2,f.c[f.down]+dt*heat*K[3]*.085);
+if(Math.random()<heat*.18)spark('smoke',x,y);if(Math.random()<heat*.2)spark('oil',x+R(-40,40),y+R(-5,30));
+if(Math.random()<heat*.006){spark('flame',x,y+40,14);spark('spark',x,y+20,8)}
+if(f.c[f.down]>1.4&&Math.random()<.3)spark('smoke',x,y,2)}
+const lift=Math.sin(f.flip*Math.PI);
+oval(x,y+22+f.y*.1,70,22,'#0007');
+g.save();g.translate(x+Math.sin(T*40+i)*heat*.5,y+f.y-lift*90);g.scale(1,f.flip?Math.max(.08,Math.abs(Math.cos(f.flip*Math.PI))):1);shape(f);g.restore();
+if(Math.abs(f.y)<3&&!f.flip)for(let j=0;j<7;j++){const q=(T*(1+j*.2)+j*.37)%1;oval(x+Math.sin(j*9+f.seed)*55,y+24+Math.cos(j*5)*8,q*5*heat,q*4*heat,`rgba(255,225,150,${1-q})`)}
+const d=f.c[f.down],o=f.c[1-f.down],m=Math.max(d,o);
+[d,o].forEach((v,j)=>{g.fillStyle='#000a';g.fillRect(x-50,y+48+j*9,100,7);g.fillStyle=v<.85?'#ffb347':v<=1.4?'#6fdc6a':'#ff4d3d';g.fillRect(x-50,y+48+j*9,Math.min(100,v*70),7)});
+g.font='800 15px "Baloo 2",sans-serif';g.textAlign='center';g.fillStyle='#fff';const t=m>1.6?'Cháy rồi!':d>=.85&&o>=.85?'Gắp được rồi':d>=.85?'Lật đi!':'';g.fillText(t,x,y-55)});
+drawP('oil');drawP('spark');drawP('smoke');
+oval(450,566,230,28,'#d9dbe2');oval(450,564,195,20,'#f7f3ea');
+plate.slice(-6).forEach((f,i)=>{g.save();g.translate(300+i*60,560);g.scale(.4,.4);shape(f);g.restore()});
+hand.t-=dt;tongs();
+let v=g.createRadialGradient(450,330,250,450,330,560);v.addColorStop(0,'transparent');v.addColorStop(1,'#000b');g.fillStyle=v;g.fillRect(0,0,900,600);
+if(gain)gain.gain.value=$('snd').ariaPressed=='true'?cooking*heat*.035*R(.5,1.5):0;
+requestAnimationFrame(frame)}
+function drawP(t){g.save();if(t=='flame'||t=='spark')g.globalCompositeOperation='lighter';
+P=P.filter(p=>{if(p.t!=t)return true;p.x+=p.vx+(t=='smoke'?Math.sin(p.y/30)*.6:0);p.y+=t=='oil'?R(-2,2):p.vy;p.life-=t=='smoke'?.009:t=='oil'?.08:.028;if(p.life<=0)return false;
+const a=p.life;
+if(t=='smoke')oval(p.x,p.y,p.s*(2-a),p.s*(2-a),`rgba(210,205,200,${a*.11})`);
+else if(t=='flame')oval(p.x,p.y,p.s*a*.6,p.s*a*1.4,`rgba(255,${60+160*a|0},20,${a*.3})`);
+else oval(p.x,p.y,p.s,p.s,`rgba(255,${t=='oil'?235:180},120,${a})`);return true});g.restore()}
+const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*900/r.width,(e.clientY-r.top)*600/r.height]};
+cv.onpointermove=e=>{[hand.x,hand.y]=at(e)};
+cv.onpointerdown=e=>{const[x,y]=at(e);hand={x,y,t:.25};
+const i=slots.findIndex(([a,b],i)=>food[i]&&Math.abs(x-a)<95&&Math.abs(y-b)<65),f=food[i];if(!f||f.flip)return;
+if(brush){f.sauce=1;spark('flame',...slots[i],8);spark('smoke',...slots[i],8);return say('Phết sốt xong, thơm quá!')}
+if(f.c[0]>=.85&&f.c[1]>=.85){const pts=f.c.reduce((s,v)=>s+(v<=1.4?50:v<=1.7?20:0),0)+(f.sauce?20:0),bonus=serveOrder(f.k);score+=pts+bonus;$('score').textContent=score;plate.push(f);food[i]=null;say((pts>=100?'Chín hoàn hảo! +':'Hơi quá lửa. +')+pts+(bonus?' và thưởng đúng món +'+bonus:''))}
+else{f.down=1-f.down;f.flip=1;spark('spark',...slots[i],12);say('Lật!')}};
+$('fan').onclick=()=>{fan=1;say('Phù phù, than đỏ rực!')};
+$('brush').onclick=e=>{brush=!brush;e.target.ariaPressed=brush;say(brush?'Chạm vào món để phết sốt. Bấm lại nút để cất chổi.':'Đã cất chổi.')};
+$('snd').onclick=e=>{if(!audio){audio=new AudioContext();const b=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()<.004?R(-1,1):R(-.15,.15);const s=audio.createBufferSource(),h=audio.createBiquadFilter();s.buffer=b;s.loop=true;h.type='highpass';h.frequency.value=2500;gain=audio.createGain();s.connect(h).connect(gain).connect(audio.destination);s.start()}
+const on=e.target.ariaPressed!='true';e.target.ariaPressed=on;e.target.textContent=on?'Tắt tiếng xèo':'Bật tiếng xèo'};
+const main=g;[...$('menu').children].forEach((b,i)=>{const c=document.createElement('canvas');c.width=200;c.height=130;g=c.getContext('2d');g.translate(100,68);shape({k:Object.keys(KIND)[i],c:[.6,.6],down:0,sauce:0,seed:i});b.prepend(c)});g=main;
+newOrder();add('bo');add('xx');add('tom');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
